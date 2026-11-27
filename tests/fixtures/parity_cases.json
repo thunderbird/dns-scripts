@@ -24,7 +24,18 @@
     {"name": "srv ok: we out-rank the other target", "expected": "0 0 443 mail.thundermail.com", "answers": ["0 0 443 mail.thundermail.com", "10 0 443 mail.example.net"], "mode": "srv_lowest_priority", "verdict": "ok"},
     {"name": "srv ok: duplicate copies of our own record are not a conflict", "expected": "0 0 443 mail.thundermail.com", "answers": ["0 0 443 mail.thundermail.com", "0 5 443 mail.thundermail.com"], "mode": "srv_lowest_priority", "verdict": "ok"},
     {"name": "srv ok: an unrankable answer alongside ours is ignored", "expected": "0 0 443 mail.thundermail.com", "answers": ["0 0 443 mail.thundermail.com", "garbage"], "mode": "srv_lowest_priority", "verdict": "ok"},
-    {"name": "srv ok: our lowest copy wins even if a higher copy is out-ranked", "expected": "0 0 443 mail.thundermail.com", "answers": ["0 0 443 mail.thundermail.com", "20 0 443 mail.thundermail.com", "10 0 443 mail.example.net"], "mode": "srv_lowest_priority", "verdict": "ok"}
+    {"name": "srv ok: our lowest copy wins even if a higher copy is out-ranked", "expected": "0 0 443 mail.thundermail.com", "answers": ["0 0 443 mail.thundermail.com", "20 0 443 mail.thundermail.com", "10 0 443 mail.example.net"], "mode": "srv_lowest_priority", "verdict": "ok"},
+    {"name": "mx ok: our record alone", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com"], "mode": "exact_lowest_priority", "verdict": "ok"},
+    {"name": "mx is case-insensitive", "expected": "10 mail.thundermail.com", "answers": ["10 MAIL.THUNDERMAIL.COM"], "mode": "exact_lowest_priority", "verdict": "ok"},
+    {"name": "mx still needs priority 10 (exact)", "expected": "10 mail.thundermail.com", "answers": ["5 mail.thundermail.com"], "mode": "exact_lowest_priority", "verdict": "missing"},
+    {"name": "mx rejects appended target (#10)", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com.example.com"], "mode": "exact_lowest_priority", "verdict": "missing"},
+    {"name": "mx missing beats conflict", "expected": "10 mail.thundermail.com", "answers": ["1 aspmx.l.google.com"], "mode": "exact_lowest_priority", "verdict": "missing"},
+    {"name": "mx conflict: leftover server out-ranks us (#35)", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "1 aspmx.l.google.com"], "mode": "exact_lowest_priority", "verdict": "conflict"},
+    {"name": "mx conflict: another server ties our priority", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "10 mx.example.net"], "mode": "exact_lowest_priority", "verdict": "conflict"},
+    {"name": "mx ok: backup server at a higher number", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "20 mx.example.net"], "mode": "exact_lowest_priority", "verdict": "ok"},
+    {"name": "mx ok: our own target at another priority is not a competitor", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "5 mail.thundermail.com"], "mode": "exact_lowest_priority", "verdict": "ok"},
+    {"name": "mx ok: our lower copy out-ranks the other server", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "5 mail.thundermail.com", "8 mx.example.net"], "mode": "exact_lowest_priority", "verdict": "ok"},
+    {"name": "mx ok: an unrankable answer is ignored", "expected": "10 mail.thundermail.com", "answers": ["10 mail.thundermail.com", "garbage"], "mode": "exact_lowest_priority", "verdict": "ok"}
   ],
   "resolveCases": [
     {"name": "MX apex", "domain": "example.com", "record": {"type": "MX", "host": "@", "priority": 10, "target": "mail.thundermail.com"}},

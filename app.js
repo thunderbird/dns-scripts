@@ -14,18 +14,27 @@ const HOSTNAME = /^(?=.{1,253}$)(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-
 // How to word a mismatch, per match_mode (kept in sync with the CLI).
 const VERBS = {
   exact: "expected",
+  exact_lowest_priority: "expected",
   srv_lowest_priority: "expected (any weight, lowest priority number)",
 };
 
-// Wording for the "conflict" status: the record is published, but another target at
-// the same name can outrank it. Mirrors thunderbird-accounts#1163. (In sync with the CLI.)
-const CONFLICT =
-  "conflicts: another target here has an equal or lower priority number — " +
-  "give the Thundermail target the lowest number (any weight is fine)";
+// Wording for the "conflict" status, per match_mode: the record is published, but
+// another target at the same name can outrank it. The SRV text mirrors
+// thunderbird-accounts#1163; the MX one is issue #35. (In sync with the CLI.)
+const CONFLICT = {
+  srv_lowest_priority:
+    "conflicts: another target here has an equal or lower priority " +
+    "number — give the Thundermail target the lowest number " +
+    "(any weight is fine)",
+  exact_lowest_priority:
+    "conflicts: another mail server here has an equal or lower " +
+    "priority number, so mail can go there instead. Remove that " +
+    "MX record, or give it a higher number than the Thundermail one",
+};
 
 // The same relaxation, as a suffix for the "Expected" column of the copied
 // results table (web-only; the CLI has no clipboard).
-const MATCH_NOTES = { exact: "", srv_lowest_priority: " (any weight, lowest priority number)" };
+const MATCH_NOTES = { exact: "", exact_lowest_priority: "", srv_lowest_priority: " (any weight, lowest priority number)" };
 
 const MAX_VALUE = 300; // cap displayed answer length to avoid DOM bloat
 const cap = (s) => (s.length <= MAX_VALUE ? s : s.slice(0, MAX_VALUE) + "…");
@@ -131,13 +140,35 @@ function srvParts(record) {
   return [Number(parts[0]), `${parts[2]} ${parts[3]}`];
 }
 
-// Status of `expected` against every answer at its name: "ok", "missing", or (SRV
-// only) "conflict".
+// [priority, target] from an MX record string, or null unless it is two
+// space-separated fields with a numeric priority. "[0-9]" for the same reason as
+// srvParts(). Kept in sync with mx_parts() in verify_thundermail_dns.py.
+function mxParts(record) {
+  const parts = record.trim().split(/\s+/);
+  if (parts.length !== 2 || !/^[0-9]+$/.test(parts[0])) return null;
+  return [Number(parts[0]), parts[1]];
+}
+
+// True when some other endpoint than `key` has a priority number equal to or lower
+// than our best (lowest) copy. Kept in sync with outranked() in the CLI.
+function outranked(parsed, key) {
+  const best = Math.min(...parsed.filter(([, k]) => k === key).map(([prio]) => prio));
+  return parsed.some(([prio, k]) => k !== key && prio <= best);
+}
+
+// Status of `expected` against every answer at its name: "ok", "missing", or (MX
+// and SRV) "conflict".
 //
 // mode "exact" (MX/CNAME) requires a whole-record equality so a target with extra
 // labels appended (e.g. a missing trailing dot turning "mail.thundermail.com" into
 // "mail.thundermail.com.example.com") fails; mode "contains" (TXT) keeps the substring
 // test the prefix fragments (MTA-STS/TLSRPT/DMARC) rely on.
+//
+// mode "exact_lowest_priority" (MX, issue #35) is "exact" plus a conflict test:
+// senders try the lowest priority number first, so another mail server at an equal or
+// lower number than ours (a leftover "1 aspmx.l.google.com") takes the mail even
+// though our record is there. Copies of our own target at other priorities are not
+// competitors, and unparseable answers are ignored for the comparison.
 //
 // mode "srv_lowest_priority" (SRV) is the relational rule from
 // thunderbird-accounts#1163: port and target must match exactly, the weight is not
@@ -154,15 +185,18 @@ function checkAnswers(expected, answers, mode) {
   if (mode === "exact") {
     return answers.some((a) => a.toLowerCase() === exp) ? "ok" : "missing";
   }
+  if (mode === "exact_lowest_priority") {
+    const want = mxParts(exp);
+    if (want === null || !answers.some((a) => a.toLowerCase() === exp)) return "missing";
+    const parsed = answers.map((a) => mxParts(a.toLowerCase())).filter((p) => p !== null);
+    return outranked(parsed, want[1]) ? "conflict" : "ok";
+  }
   if (mode === "srv_lowest_priority") {
     const want = srvParts(exp);
     if (want === null) return "missing";
     const parsed = answers.map((a) => srvParts(a.toLowerCase())).filter((p) => p !== null);
-    const ours = parsed.filter(([, key]) => key === want[1]).map(([prio]) => prio);
-    if (!ours.length) return "missing";
-    const best = Math.min(...ours);
-    const outranked = parsed.some(([prio, key]) => key !== want[1] && prio <= best);
-    return outranked ? "conflict" : "ok";
+    if (!parsed.some(([, key]) => key === want[1])) return "missing";
+    return outranked(parsed, want[1]) ? "conflict" : "ok";
   }
   return answers.some((a) => a.toLowerCase().includes(exp)) ? "ok" : "missing";
 }
@@ -170,7 +204,7 @@ function checkAnswers(expected, answers, mode) {
 // The FAIL line's explanation: what we wanted, or why what's there conflicts.
 // Kept in sync with failure_text() in verify_thundermail_dns.py.
 function failureText(mode, status, expected) {
-  if (status === "conflict") return CONFLICT;
+  if (status === "conflict") return CONFLICT[mode];
   return `${VERBS[mode] ?? "expected to contain"}: ${expected}`;
 }
 
@@ -593,7 +627,7 @@ function resultsMarkdown(domain, resolver, passed, rows, url, providerText = "")
     mdRow(["---", "---", "---", "---", "---"]),
   );
   for (const r of rows) {
-    // A published-but-out-ranked SRV gets its own status word: "FAIL" would send the
+    // A published-but-out-ranked MX or SRV gets its own status word: "FAIL" would send the
     // reader looking for a missing record instead of a competing one.
     const status = r.ok ? "OK" : r.status === "conflict" ? "**CONFLICT**" : "**FAIL**";
     out.push(mdRow([status, r.record, r.need, mdCell(r.expected), mdCell(r.found)]));

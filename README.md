@@ -69,6 +69,9 @@ out-ranked by* a competing target is reported as a **conflict** — it exists, b
 not win. The recommended values are `priority 0`, `weight 0` (both the lowest). See
 [#14](https://github.com/thunderbird/dns-scripts/issues/14) and
 [thunderbird-accounts#1163](https://github.com/thunderbird/thunderbird-accounts/issues/1163).
+MX must be exactly `10 mail.thundermail.com`, and it is also a **conflict** if another
+mail server has an equal or lower priority number, because senders try the lowest
+number first ([#35](https://github.com/thunderbird/dns-scripts/issues/35)).
 It queries `1.1.1.1` by default (override with
 `--resolver` or the `DNS_RESOLVER` environment variable) to avoid stale local
 caches. The resolver accepts an IP address or a hostname — e.g. point it at an

@@ -744,6 +744,18 @@
       and CNAME labels (<code>CONTENT</code>) are guesses from the record list, so those two blocks stay
       <code>UNVERIFIED —</code>. The DKIM block says to pick the CNAME type, because the list also shows a
       separate <code>DKIM</code> type.</p>
+
+      <h3 id="mx-conflict">MX conflict: another mail server out-ranks Thundermail (2026-11-27)</h3>
+
+      <p>The MX check now reports a <code>conflict</code> when another MX record has a priority number
+      that is equal to or lower than the Thundermail one
+      (<a href="https://github.com/thunderbird/dns-scripts/issues/35">#35</a>). Before, a leftover
+      <code>1 aspmx.l.google.com</code> next to <code>10 mail.thundermail.com</code> showed MX as OK, but
+      senders try the lowest number first, so the mail went to the old server. The new
+      <code>match_mode</code> is <code>exact_lowest_priority</code>. The Thundermail record must still be
+      exactly <code>10 mail.thundermail.com</code>. A copy of the Thundermail target at another priority is
+      not a competitor. MX is required, so a conflict makes the CLI exit with status <code>1</code>. The
+      copied results table shows <code>**CONFLICT**</code>, as it does for SRV.</p>
     </details>
   </main>
 </body>

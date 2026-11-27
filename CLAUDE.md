@@ -82,6 +82,15 @@ domain's DNS from its NS records: `dns_provider.py` (CLI) and the same logic in
   which read the `_VERBS`/`VERBS` table plus the `_CONFLICT`/`CONFLICT` sentence. The
   copied results table (web-only) prints a conflict as its own status word,
   `**CONFLICT**`, so a reader isn't sent hunting for a missing record.
+- **MX conflict (issue #35).** `value_templates.MX.match_mode` is
+  `exact_lowest_priority`: the answer must still equal `10 mail.thundermail.com`
+  exactly (the relaxed SRV-style priority rule for MX is an upstream question, not
+  ours), but another MX target at an equal or lower priority number makes it a
+  `conflict` — a leftover `1 aspmx.l.google.com` takes the mail. Copies of our own
+  target at other priorities don't count. `mx_parts()`/`outranked()` in Python and
+  `mxParts()`/`outranked()` in JS are shared with the SRV branch — **keep identical**.
+  `_CONFLICT`/`CONFLICT` is a **per-mode dict**, so a new conflicting mode needs its
+  own sentence (a test asserts every such mode has one).
 - **Interpolation contract (both languages, must match):** substitute `{domain}`
   into every string field first; then `{field}` tokens in templates resolve against
   the concrete record. `re.sub`/`String.replace` use a **function** replacement so

@@ -17,7 +17,7 @@
   ],
   "group_headers": {"MX": "MX:", "SRV": "SRV:", "TXT": "TXT:", "CNAME": "CNAME (DKIM):"},
   "value_templates": {
-    "MX": {"match": "{priority} {target}", "value": "{target}", "match_mode": "exact"},
+    "MX": {"match": "{priority} {target}", "value": "{target}", "match_mode": "exact_lowest_priority"},
     "SRV": {"match": "{priority} {weight} {port} {target}", "value": "{weight} {port} {target}", "match_mode": "srv_lowest_priority"},
     "TXT": {"match": "{match}", "value": "{value}", "match_mode": "contains"},
     "CNAME": {"match": "{target}", "value": "{target}", "match_mode": "exact"}

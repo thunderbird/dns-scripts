@@ -32,6 +32,7 @@ def build_ctx(rec: dict, domain: str = "example.com") -> dict:
 
 
 SRV = "srv_lowest_priority"
+MX = "exact_lowest_priority"
 
 
 class TestCheckAnswers(unittest.TestCase):
@@ -162,6 +163,46 @@ class TestCheckAnswers(unittest.TestCase):
         ))
 
 
+    def test_mx_conflict_when_a_leftover_server_outranks_us(self):
+        # #35: senders try priority 1 first, so the mail never reaches Thundermail.
+        self.assertEqual("conflict", v.check_answers(
+            "10 mail.thundermail.com",
+            ["10 mail.thundermail.com", "1 aspmx.l.google.com"],
+            MX,
+        ))
+
+    def test_mx_conflict_on_tie(self):
+        self.assertEqual("conflict", v.check_answers(
+            "10 mail.thundermail.com",
+            ["10 mail.thundermail.com", "10 mx.example.net"],
+            MX,
+        ))
+
+    def test_mx_backup_server_at_higher_number_is_ok(self):
+        self.assertEqual("ok", v.check_answers(
+            "10 mail.thundermail.com",
+            ["10 mail.thundermail.com", "20 mx.example.net"],
+            MX,
+        ))
+
+    def test_mx_priority_is_still_exact(self):
+        # #35 only adds the conflict test; priority 5 alone is still a FAIL (the
+        # relaxed rule is an upstream question, see accounts#1163).
+        self.assertEqual("missing", v.check_answers(
+            "10 mail.thundermail.com", ["5 mail.thundermail.com"], MX))
+
+    def test_mx_missing_wins_over_conflict(self):
+        self.assertEqual("missing", v.check_answers(
+            "10 mail.thundermail.com", ["1 aspmx.l.google.com"], MX))
+
+    def test_mx_own_target_at_other_priority_is_not_a_competitor(self):
+        self.assertEqual("ok", v.check_answers(
+            "10 mail.thundermail.com",
+            ["10 mail.thundermail.com", "5 mail.thundermail.com"],
+            MX,
+        ))
+
+
 class TestFailureText(unittest.TestCase):
     def test_missing_quotes_the_expected_record(self):
         text = v.failure_text(SRV, "missing", "0 0 443 mail.thundermail.com")
@@ -174,6 +215,17 @@ class TestFailureText(unittest.TestCase):
         self.assertIn("lowest number", text)
         # The expected record is not the point when the record is already there.
         self.assertNotIn("0 0 443", text)
+
+    def test_mx_conflict_says_to_remove_the_other_server(self):
+        text = v.failure_text(MX, "conflict", "10 mail.thundermail.com")
+        self.assertIn("conflicts", text)
+        self.assertIn("Remove that MX record", text)
+        self.assertNotIn("weight", text)
+
+    def test_every_mode_with_a_conflict_has_wording(self):
+        modes = {t["match_mode"] for t in CFG["value_templates"].values()}
+        for mode in modes & {MX, SRV}:
+            self.assertIn(mode, v._CONFLICT)
 
     def test_unknown_mode_falls_back_to_contains_wording(self):
         self.assertEqual("expected to contain: v=STSv1;",
@@ -216,13 +268,15 @@ class TestValueTemplates(unittest.TestCase):
             self.assertIn("match", tpl, rtype)
             self.assertIn("value", tpl, rtype)
             self.assertIn(tpl.get("match_mode"),
-                          ("exact", "srv_lowest_priority", "contains"), rtype)
+                          ("exact", "exact_lowest_priority", "srv_lowest_priority",
+                           "contains"), rtype)
 
     def test_target_bearing_types_are_exact(self):
         # MX/SRV/CNAME carry a target that must match a whole answer (see #10); SRV
-        # exempts the weight (#14) and judges priority relationally (accounts#1163).
-        for rtype in ("MX", "CNAME"):
-            self.assertEqual(CFG["value_templates"][rtype]["match_mode"], "exact")
+        # exempts the weight (#14) and judges priority relationally (accounts#1163);
+        # MX also reports a competing server that out-ranks ours (#35).
+        self.assertEqual(CFG["value_templates"]["CNAME"]["match_mode"], "exact")
+        self.assertEqual(CFG["value_templates"]["MX"]["match_mode"], MX)
         self.assertEqual(CFG["value_templates"]["SRV"]["match_mode"], SRV)
         self.assertEqual(CFG["value_templates"]["TXT"]["match_mode"], "contains")
 

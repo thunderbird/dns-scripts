@@ -20,7 +20,9 @@ for. SRV is
 checked relationally rather than against a literal (thunderbird-accounts#1163):
 the port and target must match exactly, the weight is not compared at all, and the
 priority only has to be a LOWER number than any other target at that name — see
-the srv_lowest_priority mode in records.json.
+the srv_lowest_priority mode in records.json. MX must match exactly, and no other
+mail server may have an equal or lower priority number (issue #35), or MX is
+reported as a conflict.
 
 Pass --provider to print exactly what to enter in that DNS provider's control
 panel for each FAILING record (accounting for provider quirks such as how the
@@ -77,12 +79,20 @@ _MAX_VALUE = 200  # cap displayed answer length to avoid pathological output
 
 # How to word a mismatch, per match_mode (kept in sync with app.js).
 _VERBS = {"exact": "expected",
+          "exact_lowest_priority": "expected",
           "srv_lowest_priority": "expected (any weight, lowest priority number)"}
 
-# Wording for the "conflict" status: the record is published, but another target at
-# the same name can outrank it. Mirrors thunderbird-accounts#1163. (In sync with app.js.)
-_CONFLICT = ("conflicts: another target here has an equal or lower priority number — "
-             "give the Thundermail target the lowest number (any weight is fine)")
+# Wording for the "conflict" status, per match_mode: the record is published, but
+# another target at the same name can outrank it. The SRV text mirrors
+# thunderbird-accounts#1163; the MX one is issue #35. (In sync with app.js.)
+_CONFLICT = {
+    "srv_lowest_priority": ("conflicts: another target here has an equal or lower priority "
+                            "number — give the Thundermail target the lowest number "
+                            "(any weight is fine)"),
+    "exact_lowest_priority": ("conflicts: another mail server here has an equal or lower "
+                              "priority number, so mail can go there instead. Remove that "
+                              "MX record, or give it a higher number than the Thundermail one"),
+}
 
 
 def sanitize(s: str) -> str:
@@ -186,14 +196,37 @@ def srv_parts(record: str) -> tuple[int, str] | None:
     return (int(parts[0]), f"{parts[2]} {parts[3]}")
 
 
+def mx_parts(record: str) -> tuple[int, str] | None:
+    """(priority, target) from an MX record string, or None unless it is two
+    space-separated fields with a numeric priority. `[0-9]` for the same reason as
+    srv_parts(). Kept in sync with mxParts() in app.js."""
+    parts = record.split()
+    if len(parts) != 2 or not re.fullmatch(r"[0-9]+", parts[0]):
+        return None
+    return (int(parts[0]), parts[1])
+
+
+def outranked(parsed: list[tuple[int, str]], key: str) -> bool:
+    """True when some other endpoint than `key` has a priority number equal to or
+    lower than our best (lowest) copy. Kept in sync with outranked() in app.js."""
+    best = min(prio for prio, k in parsed if k == key)
+    return any(prio <= best for prio, k in parsed if k != key)
+
+
 def check_answers(expected: str, answers: list[str], mode: str) -> str:
     """Status of `expected` against every answer at its name: 'ok', 'missing', or
-    (SRV only) 'conflict'.
+    (MX and SRV) 'conflict'.
 
     mode 'exact' (MX/CNAME) requires a whole-record equality so a target with extra
     labels appended (e.g. a missing trailing dot turning `mail.thundermail.com` into
     `mail.thundermail.com.example.com`) fails; mode 'contains' (TXT) keeps the
     substring test the prefix fragments (MTA-STS/TLSRPT/DMARC) rely on.
+
+    mode 'exact_lowest_priority' (MX, issue #35) is 'exact' plus a conflict test:
+    senders try the lowest priority number first, so another mail server at an equal
+    or lower number than ours (a leftover `1 aspmx.l.google.com`) takes the mail even
+    though our record is there. Copies of our own target at other priorities are not
+    competitors, and unparseable answers are ignored for the comparison.
 
     mode 'srv_lowest_priority' (SRV) is the relational rule from
     thunderbird-accounts#1163: port and target must match exactly, the weight is not
@@ -208,17 +241,20 @@ def check_answers(expected: str, answers: list[str], mode: str) -> str:
     exp = expected.lower()
     if mode == "exact":
         return "ok" if any(exp == a.lower() for a in answers) else "missing"
+    if mode == "exact_lowest_priority":
+        want = mx_parts(exp)
+        if want is None or not any(exp == a.lower() for a in answers):
+            return "missing"
+        parsed = [p for p in (mx_parts(a.lower()) for a in answers) if p is not None]
+        return "conflict" if outranked(parsed, want[1]) else "ok"
     if mode == "srv_lowest_priority":
         want = srv_parts(exp)
         if want is None:
             return "missing"
         parsed = [p for p in (srv_parts(a.lower()) for a in answers) if p is not None]
-        ours = [prio for prio, key in parsed if key == want[1]]
-        if not ours:
+        if not any(key == want[1] for _, key in parsed):
             return "missing"
-        best = min(ours)
-        outranked = any(prio <= best for prio, key in parsed if key != want[1])
-        return "conflict" if outranked else "ok"
+        return "conflict" if outranked(parsed, want[1]) else "ok"
     return "ok" if any(exp in a.lower() for a in answers) else "missing"
 
 
@@ -226,7 +262,7 @@ def failure_text(mode: str, status: str, expected: str) -> str:
     """The FAIL line's explanation: what we wanted, or why what's there conflicts.
     Kept in sync with failureText() in app.js."""
     if status == "conflict":
-        return _CONFLICT
+        return _CONFLICT[mode]
     return f"{_VERBS.get(mode, 'expected to contain')}: {expected}"
 
 
