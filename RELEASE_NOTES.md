@@ -701,4 +701,17 @@ is `exact_lowest_priority`. The Thundermail record must still be exactly
 a competitor. MX is required, so a conflict makes the CLI exit with status `1`. The
 copied results table shows `**CONFLICT**`, as it does for SRV.
 
+### DKIM key check: the CNAME target has no key (2026-12-03)
+
+The checker now follows the tm1 and tm2 DKIM CNAMEs to their targets and fails a record
+with the new `nokey` status when the target has no `v=DKIM1` TXT record
+([#36](https://github.com/thunderbird/dns-scripts/issues/36), Zendesk tickets 12092 and
+12126). Before, a correct CNAME showed as OK even when its target in
+`dkim.thunderhosted.com` returned NXDOMAIN, so the mail was not signed. The customer's
+DNS is correct in this case, so the message tells them to make sure that the domain is
+added to their Thundermail account, or to contact Thundermail support. A `nokey` record
+counts toward the exit status, but it gets no fix steps and no BIND export. tm3 is not
+checked, because Thundermail publishes no tm3 key yet. The copied results table shows
+`**NO KEY**`.
+
 </details>
