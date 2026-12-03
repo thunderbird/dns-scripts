@@ -62,7 +62,11 @@ def python_results() -> dict:
     needs = [{"label": v.tagged_label(c["record"]),
               "summary": v.result_summary(13 - len(c["failed"]), c["failed"])}
              for c in CASES["needCases"]]
-    return {"needs": needs, "match": match, "resolve": resolve,
+    keys = []
+    for c in CASES["keyCases"]:
+        status = v.key_status(c["status"], c["keys"], c["want"])
+        keys.append({"status": status, "text": v.failure_text("exact", status, "x")})
+    return {"keys": keys, "needs": needs, "match": match, "resolve": resolve,
             "bindQuote": bind_quote, "bindZone": bind_zone,
             "nameservers": nameservers, "zones": zones}
 
@@ -80,6 +84,7 @@ class TestParity(unittest.TestCase):
             "nameserverCases": CASES["nameserverCases"],
             "zoneCandidateCases": CASES["zoneCandidateCases"],
             "needCases": CASES["needCases"],
+            "keyCases": CASES["keyCases"],
         })
         proc = subprocess.run(
             ["node", str(HARNESS)],
@@ -91,6 +96,8 @@ class TestParity(unittest.TestCase):
 
         # Sanity: the fixture's declared verdicts agree with Python's matcher.
         for case, got in zip(CASES["matchCases"], py["match"]):
+            self.assertEqual(got["status"], case["verdict"], case["name"])
+        for case, got in zip(CASES["keyCases"], py["keys"]):
             self.assertEqual(got["status"], case["verdict"], case["name"])
         for case, got in zip(CASES["nameserverCases"], py["nameservers"]):
             self.assertEqual([p["key"] for p in got["result"]["providers"]],
@@ -108,6 +115,7 @@ class TestParity(unittest.TestCase):
                          "detect_provider()/fixes_for()/fallback_reason()/wants_issue()/issue_text() diverged")
         self.assertEqual(js["zones"], py["zones"], "zone_candidates() diverged")
         self.assertEqual(js["needs"], py["needs"], "tagged_label()/result_summary() diverged")
+        self.assertEqual(js["keys"], py["keys"], "key_status()/failure_text() diverged")
 
 
 if __name__ == "__main__":

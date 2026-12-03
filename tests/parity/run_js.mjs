@@ -11,7 +11,7 @@
 // so that promise never resolves and its DOM-touching callback never fires; the
 // function declarations we need (checkAnswers / failureText / interpolate /
 // resolveRecord / valueOf / bindQuote / bindZone / detectProvider / fixesFor /
-// zoneCandidates / fallbackReason / wantsIssue / issueText / taggedLabel / resultSummary)
+// zoneCandidates / fallbackReason / wantsIssue / issueText / taggedLabel / resultSummary / keyStatus)
 // are left on the sandbox global, closures over the top-level consts intact.
 
 import fs from "node:fs";
@@ -44,13 +44,13 @@ vm.runInContext(appSrc, sandbox, { filename: "app.js" });
 
 const { checkAnswers, failureText, interpolate, resolveRecord, bindQuote, bindZone,
         detectProvider, fixesFor, zoneCandidates, fallbackReason, wantsIssue,
-        issueText, taggedLabel, resultSummary } = sandbox;
+        issueText, taggedLabel, resultSummary, keyStatus } = sandbox;
 const valueOf = sandbox.valueOf; // own global prop shadows Object.prototype.valueOf
 
 const { cfg, matchCases, resolveCases, bindQuoteCases, bindZoneCases,
-        nsTable, nameserverCases, zoneCandidateCases, needCases } = JSON.parse(fs.readFileSync(0, "utf8"));
+        nsTable, nameserverCases, zoneCandidateCases, needCases, keyCases } = JSON.parse(fs.readFileSync(0, "utf8"));
 
-const out = { needs: [], match: [], resolve: [], bindQuote: [], bindZone: [], nameservers: [], zones: [] };
+const out = { keys: [], needs: [], match: [], resolve: [], bindQuote: [], bindZone: [], nameservers: [], zones: [] };
 
 for (const c of matchCases) {
   const status = checkAnswers(c.expected, c.answers, c.mode);
@@ -96,6 +96,11 @@ for (const d of zoneCandidateCases) out.zones.push(zoneCandidates(d));
 
 for (const c of needCases) {
   out.needs.push({ label: taggedLabel(c.record), summary: resultSummary(13 - c.failed.length, c.failed) });
+}
+
+for (const c of keyCases) {
+  const status = keyStatus(c.status, c.keys, c.want);
+  out.keys.push({ status, text: failureText("exact", status, "x") });
 }
 
 process.stdout.write(JSON.stringify(out));

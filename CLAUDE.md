@@ -91,6 +91,16 @@ domain's DNS from its NS records: `dns_provider.py` (CLI) and the same logic in
   `mxParts()`/`outranked()` in JS are shared with the SRV branch — **keep identical**.
   `_CONFLICT`/`CONFLICT` is a **per-mode dict**, so a new conflicting mode needs its
   own sentence (a test asserts every such mode has one).
+- **DKIM key check.** A record with a `key` field (tm1 and tm2, `"v=DKIM1"`) gets a
+  second lookup when its CNAME is correct: TXT at the CNAME target. If no answer
+  contains `key`, the status is `nokey` (FAIL, wording `_NOKEY`/`NOKEY`, copied table
+  `**NO KEY**`). The customer's DNS is right, but Thundermail published no key, so a
+  `nokey` record counts toward the exit status but is left out of the fix steps and
+  the BIND failed-only export. tm3 has no `key`, because Thundermail publishes no tm3
+  key even for working domains. A lookup that cannot tell (REFUSED from an
+  authoritative `--resolver`, SERVFAIL, network error) returns `None`/`null` and keeps
+  `ok`. `key_status()`/`key_query()` in Python and `keyStatus()`/`keyQuery()` in JS:
+  **keep identical** (`keyCases` in the parity fixture).
 - **Interpolation contract (both languages, must match):** substitute `{domain}`
   into every string field first; then `{field}` tokens in templates resolve against
   the concrete record. `re.sub`/`String.replace` use a **function** replacement so

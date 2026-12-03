@@ -68,5 +68,13 @@
     {"record": {"host": "_jmap._tcp", "need": "optional"}, "failed": ["optional", "recommended", "optional"]},
     {"record": {"host": "@", "label": "@ (SPF)", "need": "recommended"}, "failed": ["optional", "required"]},
     {"record": {"host": "tm1._domainkey"}, "failed": ["required", "required", "recommended"]}
+  ],
+  "keyCases": [
+    {"name": "key present", "status": "ok", "keys": ["\"v=DKIM1; k=rsa; h=sha256; p=MIIB\""], "want": "v=DKIM1", "verdict": "ok"},
+    {"name": "key match is case-insensitive", "status": "ok", "keys": ["v=dkim1; k=ed25519; p=K6dd"], "want": "v=DKIM1", "verdict": "ok"},
+    {"name": "NXDOMAIN target is nokey", "status": "ok", "keys": [], "want": "v=DKIM1", "verdict": "nokey"},
+    {"name": "TXT without a key is nokey", "status": "ok", "keys": ["\"hello\""], "want": "v=DKIM1", "verdict": "nokey"},
+    {"name": "lookup that cannot tell keeps ok", "status": "ok", "keys": null, "want": "v=DKIM1", "verdict": "ok"},
+    {"name": "wrong CNAME stays missing", "status": "missing", "keys": [], "want": "v=DKIM1", "verdict": "missing"}
   ]
 }

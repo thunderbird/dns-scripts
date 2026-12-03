@@ -11,8 +11,8 @@
     {"type": "TXT", "host": "_mta-sts", "value": "v=STSv1; id=18139500144460329770", "match": "v=STSv1;", "need": "optional", "purpose": "MTA-STS: tells other mail servers that mail to your domain must use TLS encryption. It works with a policy file on a web server."},
     {"type": "TXT", "host": "_smtp._tls", "value": "v=TLSRPTv1; rua=mailto:postmaster@{domain}", "match": "v=TLSRPTv1;", "need": "optional", "purpose": "TLSRPT: gives an address for reports from other mail servers about TLS or MTA-STS delivery problems."},
     {"type": "TXT", "host": "_dmarc", "value": "v=DMARC1; p=none;", "match": "v=DMARC1;", "need": "recommended", "purpose": "DMARC: tells other mail servers what to do with mail that fails SPF and DKIM checks, and where to send reports. Without it, your mail can go to spam."},
-    {"type": "CNAME", "host": "tm1._domainkey", "target": "tm1.{domain}.dkim.thunderhosted.com", "need": "required", "purpose": "DKIM key (rsa-sha256). DKIM proves that your messages did not change on the way to the recipient."},
-    {"type": "CNAME", "host": "tm2._domainkey", "target": "tm2.{domain}.dkim.thunderhosted.com", "need": "required", "purpose": "DKIM key (ed25519-sha256). DKIM proves that your messages did not change on the way to the recipient."},
+    {"type": "CNAME", "host": "tm1._domainkey", "target": "tm1.{domain}.dkim.thunderhosted.com", "key": "v=DKIM1", "need": "required", "purpose": "DKIM key (rsa-sha256). DKIM proves that your messages did not change on the way to the recipient."},
+    {"type": "CNAME", "host": "tm2._domainkey", "target": "tm2.{domain}.dkim.thunderhosted.com", "key": "v=DKIM1", "need": "required", "purpose": "DKIM key (ed25519-sha256). DKIM proves that your messages did not change on the way to the recipient."},
     {"type": "CNAME", "host": "tm3._domainkey", "target": "tm3.{domain}.dkim.thunderhosted.com", "need": "required", "purpose": "A third DKIM key that Thundermail may use in the future."}
   ],
   "group_headers": {"MX": "MX:", "SRV": "SRV:", "TXT": "TXT:", "CNAME": "CNAME (DKIM):"},

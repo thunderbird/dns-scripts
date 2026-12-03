@@ -94,6 +94,12 @@ _CONFLICT = {
                               "MX record, or give it a higher number than the Thundermail one"),
 }
 
+# Wording for the "nokey" status (kept in sync with app.js): the DKIM CNAME is right,
+# but its target, on Thundermail's side, has no DKIM key, so mail is not signed.
+_NOKEY = ("the CNAME is correct, but Thundermail has no DKIM key at its target, so "
+          "your DNS needs no change. Make sure that the domain is added to your "
+          "Thundermail account, or contact Thundermail support")
+
 
 def sanitize(s: str) -> str:
     """Escape control/terminal chars so untrusted DNS data can't drive the tty."""
@@ -258,9 +264,22 @@ def check_answers(expected: str, answers: list[str], mode: str) -> str:
     return "ok" if any(exp in a.lower() for a in answers) else "missing"
 
 
+def key_status(status: str, keys: list[str] | None, want: str) -> str:
+    """Status after following a correct DKIM CNAME to its target: 'nokey' when the
+    target's TXT answers carry no `want` (v=DKIM1), else `status` unchanged. `keys` is
+    None when the lookup could not tell (for example an authoritative --resolver that
+    refuses thunderhosted.com), and then the record keeps its status. Kept in sync
+    with keyStatus() in app.js."""
+    if status != "ok" or keys is None:
+        return status
+    return "ok" if any(want.lower() in k.lower() for k in keys) else "nokey"
+
+
 def failure_text(mode: str, status: str, expected: str) -> str:
     """The FAIL line's explanation: what we wanted, or why what's there conflicts.
     Kept in sync with failureText() in app.js."""
+    if status == "nokey":
+        return _NOKEY
     if status == "conflict":
         return _CONFLICT[mode]
     return f"{_VERBS.get(mode, 'expected to contain')}: {expected}"
@@ -348,6 +367,18 @@ def query(resolver: dns.resolver.Resolver, name: str, rdtype: str) -> list[str]:
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.exception.DNSException):
         return []
     return [sanitize(answer.to_text().strip('"').rstrip(".")) for answer in answers]
+
+
+def key_query(resolver: dns.resolver.Resolver, name: str) -> list[str] | None:
+    """TXT answers at a DKIM target: [] for a definite NXDOMAIN or empty answer, None
+    when the lookup failed and so cannot tell (REFUSED, timeout)."""
+    try:
+        answers = resolver.resolve(name, "TXT")
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        return []
+    except dns.exception.DNSException:
+        return None
+    return [sanitize(answer.to_text()) for answer in answers]
 
 
 def auto_provider(domain: str, resolver: dns.resolver.Resolver, say) -> str:
@@ -461,6 +492,8 @@ def main() -> int:
         shown = cap(actual)  # match per-answer; display a bounded slice of the join
         mode = cfg["value_templates"][rec["type"]].get("match_mode", "contains")
         status = check_answers(expected, answers, mode)
+        if rec.get("key") and status == "ok":
+            status = key_status(status, key_query(resolver, expected), rec["key"])
         if status == "ok":
             say(f"  {GREEN}OK{RESET}   {tagged_label(rec):<46} {shown}")
             passed += 1
@@ -468,8 +501,9 @@ def main() -> int:
             say(f"  {RED}FAIL{RESET} {tagged_label(rec):<46} "
                   f"{failure_text(mode, status, expected)}")
             say(f"       {'':<46} got: {shown or '<empty>'}")
-            failures.append(ctx)
-            failed_records.append(rec)
+            if status != "nokey":  # a missing key is not fixed in the DNS panel
+                failures.append(ctx)
+                failed_records.append(rec)
             failed_needs.append(need_of(rec))
         if args.explain and rec.get("purpose"):
             say(f"       {rec['purpose']}")

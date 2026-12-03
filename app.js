@@ -32,6 +32,13 @@ const CONFLICT = {
     "MX record, or give it a higher number than the Thundermail one",
 };
 
+// Wording for the "nokey" status (in sync with the CLI): the DKIM CNAME is right,
+// but its target, on Thundermail's side, has no DKIM key, so mail is not signed.
+const NOKEY =
+  "the CNAME is correct, but Thundermail has no DKIM key at its target, so " +
+  "your DNS needs no change. Make sure that the domain is added to your " +
+  "Thundermail account, or contact Thundermail support";
+
 // The same relaxation, as a suffix for the "Expected" column of the copied
 // results table (web-only; the CLI has no clipboard).
 const MATCH_NOTES = { exact: "", exact_lowest_priority: "", srv_lowest_priority: " (any weight, lowest priority number)" };
@@ -201,9 +208,20 @@ function checkAnswers(expected, answers, mode) {
   return answers.some((a) => a.toLowerCase().includes(exp)) ? "ok" : "missing";
 }
 
+// Status after following a correct DKIM CNAME to its target: "nokey" when the
+// target's TXT answers carry no `want` (v=DKIM1), else `status` unchanged. `keys` is
+// null when the lookup could not tell, and then the record keeps its status.
+// Kept in sync with key_status() in verify_thundermail_dns.py.
+function keyStatus(status, keys, want) {
+  if (status !== "ok" || keys === null) return status;
+  const w = want.toLowerCase();
+  return keys.some((k) => k.toLowerCase().includes(w)) ? "ok" : "nokey";
+}
+
 // The FAIL line's explanation: what we wanted, or why what's there conflicts.
 // Kept in sync with failure_text() in verify_thundermail_dns.py.
 function failureText(mode, status, expected) {
+  if (status === "nokey") return NOKEY;
   if (status === "conflict") return CONFLICT[mode];
   return `${VERBS[mode] ?? "expected to contain"}: ${expected}`;
 }
@@ -433,6 +451,21 @@ async function query(resolver, name, type) {
     .map((a) => a.data.replace(/^"+|"+$/g, "").replace(/\.$/, ""));
 }
 
+// TXT answers at a DKIM target: [] for a definite NXDOMAIN or empty answer, null
+// when the lookup failed and so cannot tell (SERVFAIL, HTTP or network error).
+async function keyQuery(resolver, name) {
+  try {
+    const r = RESOLVERS[resolver];
+    const resp = await fetch(r.url(name, "TXT"), { headers: r.headers });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data.Status !== 0 && data.Status !== 3) return null;
+    return (data.Answer || []).filter((a) => a.type === TYPE_NUM.TXT).map((a) => String(a.data));
+  } catch {
+    return null;
+  }
+}
+
 // NS hostnames AT `name` (not via a CNAME), or null if there are none.
 async function nsLookup(resolver, name) {
   const r = RESOLVERS[resolver];
@@ -629,7 +662,8 @@ function resultsMarkdown(domain, resolver, passed, rows, url, providerText = "")
   for (const r of rows) {
     // A published-but-out-ranked MX or SRV gets its own status word: "FAIL" would send the
     // reader looking for a missing record instead of a competing one.
-    const status = r.ok ? "OK" : r.status === "conflict" ? "**CONFLICT**" : "**FAIL**";
+    const status = r.ok ? "OK" : r.status === "conflict" ? "**CONFLICT**"
+      : r.status === "nokey" ? "**NO KEY**" : "**FAIL**";
     out.push(mdRow([status, r.record, r.need, mdCell(r.expected), mdCell(r.found)]));
   }
   out.push("", `Re-check: ${url}`);
@@ -885,7 +919,8 @@ async function runCheck(evt) {
       }
 
       const mode = CFG.value_templates[rec.type].match_mode ?? "contains";
-      const status = checkAnswers(expected, answers, mode);
+      let status = checkAnswers(expected, answers, mode);
+      if (rec.key && status === "ok") status = keyStatus(status, await keyQuery(resolver, expected), rec.key);
       const ok = status === "ok";
       const row = el("div", "row");
       row.appendChild(el("span", `badge ${ok ? "ok" : "fail"}`, ok ? "OK" : "FAIL"));
@@ -897,8 +932,10 @@ async function runCheck(evt) {
       } else {
         row.appendChild(el("span", "rval miss",
           `${failureText(mode, status, expected)}  —  got: ${cap(actual) || "(nothing)"}`));
-        failures.push(ctx);
-        failedRecords.push(rec);
+        if (status !== "nokey") { // a missing key is not fixed in the DNS panel
+          failures.push(ctx);
+          failedRecords.push(rec);
+        }
         failedNeeds.push(needOf(rec));
       }
       groupEl.appendChild(row);
